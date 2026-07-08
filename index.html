@@ -339,8 +339,8 @@ function renderMap(){
     const r=wrap.getBoundingClientRect();
     let x0,y0,x1,y1;
     if(view.rot){
-      x0=Math.max(0,(0-view.y)/view.s); x1=Math.min(MAP.W,(r.height-view.y)/view.s);
-      y0=Math.max(0,(view.x-r.width)/view.s); y1=Math.min(MAP.H,view.x/view.s);
+      x0=Math.max(0,(view.y-r.height)/view.s); x1=Math.min(MAP.W,view.y/view.s);
+      y0=Math.max(0,(-view.x)/view.s); y1=Math.min(MAP.H,(r.width-view.x)/view.s);
     } else {
       x0=Math.max(0,-view.x/view.s); y0=Math.max(0,-view.y/view.s);
       x1=Math.min(MAP.W,(r.width-view.x)/view.s); y1=Math.min(MAP.H,(r.height-view.y)/view.s);
@@ -385,7 +385,24 @@ function renderMap(){
 
   let lastTiles=0, tilesTimer=null;
   const refreshOverlays=()=>{ updateTiles(); drawRoutes(); };
+  /* projette un point carte (X,Y) vers l'écran selon la rotation courante */
+  function screenOf(X,Y){ return view.rot ? [view.x+view.s*Y, view.y-view.s*X] : [view.x+view.s*X, view.y+view.s*Y]; }
+  /* borne le zoom (≥ carte entière visible, ≤ ×2) et empêche la carte de dériver dans le vide */
+  function clampView(){
+    const r=wrap.getBoundingClientRect();
+    const fitS=view.rot?Math.min(r.width/MAP.H,r.height/MAP.W):Math.min(r.width/MAP.W,r.height/MAP.H);
+    view.s=Math.max(fitS,Math.min(2,view.s));
+    const c=[[0,0],[MAP.W,0],[MAP.W,MAP.H],[0,MAP.H]].map(([X,Y])=>screenOf(X,Y));
+    const xs=c.map(p=>p[0]), ys=c.map(p=>p[1]);
+    const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+    const cw=maxX-minX, ch=maxY-minY;
+    if(cw<=r.width) view.x+=(r.width-cw)/2-minX;
+    else if(minX>0) view.x-=minX; else if(maxX<r.width) view.x+=r.width-maxX;
+    if(ch<=r.height) view.y+=(r.height-ch)/2-minY;
+    else if(minY>0) view.y-=minY; else if(maxY<r.height) view.y+=r.height-maxY;
+  }
   function apply(){
+    clampView();
     stage.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.s}) rotate(${view.rot}deg)`;
     stage.querySelectorAll('.mk').forEach(m=>m.style.transform=`scale(${1/view.s}) rotate(${-view.rot}deg)`);
     const now=Date.now();
@@ -395,7 +412,7 @@ function renderMap(){
   function fit(){ const r=wrap.getBoundingClientRect();
     if(view.rot){
       view.s=Math.min(r.width/MAP.H,r.height/MAP.W);
-      view.x=(r.width+MAP.H*view.s)/2; view.y=(r.height-MAP.W*view.s)/2;
+      view.x=(r.width-MAP.H*view.s)/2; view.y=(r.height+MAP.W*view.s)/2;
     } else {
       view.s=Math.min(r.width/MAP.W,r.height/MAP.H);
       view.x=(r.width-MAP.W*view.s)/2; view.y=(r.height-MAP.H*view.s)/2;
@@ -406,7 +423,7 @@ function renderMap(){
     const r=wrap.getBoundingClientRect();
     view.s=Math.max(view.s,.8);
     const X=m.x*MAP.W, Y=m.y*MAP.H;
-    if(view.rot){ view.x=r.width/2+view.s*Y; view.y=r.height/2-view.s*X; }
+    if(view.rot){ view.x=r.width/2-view.s*Y; view.y=r.height/2+view.s*X; }
     else { view.x=r.width/2-view.s*X; view.y=r.height/2-view.s*Y; }
     apply();
   }
@@ -445,7 +462,7 @@ function renderMap(){
     if(ptrs.size===2 && pinch){
       const [a,b]=[...ptrs.values()];
       const nd=Math.hypot(a.x-b.x,a.y-b.y);
-      const ns=Math.max(.02,Math.min(6,pinch.s*nd/pinch.d));
+      const ns=Math.max(.02,Math.min(2,pinch.s*nd/pinch.d));
       const r=wrap.getBoundingClientRect();
       const mx=pinch.cx-r.left, my=pinch.cy-r.top;
       view.x=mx-(mx-pinch.vx)*ns/pinch.s; view.y=my-(my-pinch.vy)*ns/pinch.s; view.s=ns; apply();
@@ -456,7 +473,7 @@ function renderMap(){
   wrap.addEventListener('pointerup',up); wrap.addEventListener('pointercancel',up);
   wrap.addEventListener('wheel',e=>{ e.preventDefault();
     const r=wrap.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;
-    const ns=Math.max(.02,Math.min(6,view.s*(e.deltaY<0?1.15:.87)));
+    const ns=Math.max(.02,Math.min(2,view.s*(e.deltaY<0?1.15:.87)));
     view.x=mx-(mx-view.x)*ns/view.s; view.y=my-(my-view.y)*ns/view.s; view.s=ns; apply();
   },{passive:false});
 
@@ -464,7 +481,7 @@ function renderMap(){
     const r=wrap.getBoundingClientRect();
     const sx=e.clientX-r.left, sy=e.clientY-r.top;
     let ix,iy;
-    if(view.rot){ ix=(sy-view.y)/view.s/MAP.W; iy=(view.x-sx)/view.s/MAP.H; }
+    if(view.rot){ ix=(view.y-sy)/view.s/MAP.W; iy=(sx-view.x)/view.s/MAP.H; }
     else { ix=(sx-view.x)/view.s/MAP.W; iy=(sy-view.y)/view.s/MAP.H; }
     if(ix<0||ix>1||iy<0||iy>1) return;
     if(routeDraw){ routeDraw.pts.push([ix,iy]); drawRoutes(); setBanner(); return; }
@@ -556,7 +573,7 @@ function renderMap(){
   };
   main.querySelector('#fitT').onclick=fit;
   main.querySelector('#rotT').onclick=()=>{
-    view.rot=view.rot?0:90;
+    view.rot=view.rot?0:270;
     main.querySelector('#rotT').textContent=view.rot?'↻ portrait':'↻ paysage';
     fit(); drawMarkers(); apply();
   };
